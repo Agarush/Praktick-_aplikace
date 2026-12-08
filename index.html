@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Hledač brýlí</title>
+    <!-- Načtení Tailwind CSS pro responzivní a vysoce kontrastní rozvržení -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Vlastní styly pro zajištění maximálního kontrastu, plynulých animací a prevence posouvání */
+        body {
+            background-color: #000000;
+            color: #FFFFFF;
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            touch-action: manipulation;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        /* Pulzující efekt pro aktivní stav hledání nebo nalezení */
+        @keyframes pulse-border {
+            0%, 100% { border-color: #FACC15; box-shadow: 0 0 20px rgba(250, 204, 21, 0.4); }
+            50% { border-color: #FEF08A; box-shadow: 0 0 40px rgba(250, 204, 21, 0.8); }
+        }
+
+        .found-glow {
+            animation: pulse-border 1.5s infinite;
+        }
+
+        /* Zajištění, aby video vyplnilo kontejner bez deformace */
+        video {
+            object-fit: cover;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* Zrcadlení pouze pro přední kameru (pokud uživatel přepne na selfie pro test) */
+        .mirror-mode {
+            transform: scaleX(-1);
+        }
+    </style>
+</head>
+<body class="h-dvh w-screen overflow-hidden flex flex-col justify-between bg-black text-white">
+
+    <!-- Horní stavový panel s vysokým kontrastem -->
+    <header class="w-full p-3 sm:p-4 bg-zinc-950 border-b-4 border-yellow-400 flex items-center justify-between z-20 shrink-0">
+        <div class="flex items-center gap-3">
+            <!-- Ikona brýlí (SVG) -->
+            <div class="bg-yellow-400 text-black p-2 rounded-xl shrink-0">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-8 h-8 sm:w-10 sm:h-10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="6" cy="15" r="4"/>
+                    <circle cx="18" cy="15" r="4"/>
+                    <path d="M14 15a2 2 0 0 0-2-2 2 2 0 0 0-2 2"/>
+                    <path d="M2.5 13 5 7c.7-1.3 1.4-2 3-2"/>
+                    <path d="M21.5 13 19 7c-.7-1.3-1.5-2-3-2"/>
+                </svg>
+            </div>
+            <div>
+                <h1 class="text-xl sm:text-2xl font-black tracking-wide text-yellow-400 uppercase leading-none">Hledač brýlí</h1>
+                <p id="statusBadge" class="text-base sm:text-lg font-bold text-white mt-1">Připraveno ke spuštění</p>
+            </div>
+        </div>
+
+        <!-- Tlačítko pro přepnutí kamery (zadní/přední) -->
+        <button id="switchCameraBtn" type="button" aria-label="Přepnout kameru"
+            class="p-3 sm:p-4 bg-zinc-800 hover:bg-zinc-700 active:bg-yellow-400 active:text-black text-yellow-400 border-2 border-yellow-400 rounded-2xl flex flex-col items-center justify-center transition-colors">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-7 h-7 sm:w-8 sm:h-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M11 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/>
+                <path d="M13 5h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-5"/>
+                <circle cx="12" cy="12" r="3"/>
+                <path d="m18 22-3-3 3-3"/>
+                <path d="m6 2 3 3-3 3"/>
+            </svg>
+            <span id="cameraLabel" class="text-xs font-extrabold uppercase mt-1">Zadní</span>
+        </button>
+    </header>
+
+    <!-- Hlavní oblast: Náhled kamery + Vizuální navigace -->
+    <main class="relative flex-1 w-full overflow-hidden flex flex-col items-center justify-center bg-zinc-900">
+        <!-- Video element pro kameru -->
+        <video id="cameraFeed" autoplay playsinline muted class="absolute inset-0 w-full h-full object-cover opacity-60"></video>
+
+        <!-- Skrytý canvas pro zachycení snímků k analýze -->
+        <canvas id="captureCanvas" class="hidden"></canvas>
+
+        <!-- Chybová hláška (pokud kamera není dostupná nebo nebyla povolena) -->
+        <div id="errorBox" class="hidden relative z-30 m-4 p-6 bg-red-950 border-4 border-red-500 rounded-3xl max-w-lg text-center shadow-2xl">
+            <div class="text-red-400 mb-3 flex justify-center">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-16 h-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                    <circle cx="12" cy="12" r="10"/>
+                    <line x1="12" y1="8" x2="12" y2="12"/>
+                    <line x1="12" y1="16" x2="12.01" y2="16"/>
+                </svg>
+            </div>
+            <h2 class="text-2xl sm:text-3xl font-black text-white mb-2">Problém s kamerou</h2>
+            <p id="errorText" class="text-lg sm:text-xl font-bold text-red-200 leading-snug">
+                Nepodařilo se získat přístup ke kameře. Povolte prosím kameru v prohlížeči.
+            </p>
+            <button id="retryCameraBtn" type="button"
+                class="mt-5 w-full py-4 px-6 bg-yellow-400 text-black font-black text-xl rounded-2xl border-2 border-white active:scale-95 transition-transform">
+                Zkusit znovu
+            </button>
+        </div>
+
+        <!-- Vizuální navigační překryv (Velká šipka + Velký text instrukce) -->
+        <div id="navigationOverlay" class="relative z-20 w-full h-full flex flex-col items-center justify-center p-4 pointer-events-none">
+            
+            <!-- Kontejner pro směr a velkou šipku -->
+            <div id="directionCard" class="w-full max-w-md bg-black/90 border-4 border-zinc-600 rounded-3xl p-5 sm:p-6 flex flex-col items-center text-center shadow-2xl transition-all duration-300">
+                
+                <!-- Velký vizuální indikátor směru (SVG šipka / terč / lupička) -->
+                <div id="arrowContainer" class="w-32 h-32 sm:w-40 sm:h-40 rounded-full bg-zinc-900 border-4 border-zinc-700 flex items-center justify-center mb-4 transition-transform duration-300">
+                    <!-- Výchozí ikona před spuštěním -->
+                    <svg id="directionIcon" xmlns="http://www.w3.org/2000/svg" class="w-20 h-20 sm:w-24 sm:h-24 text-yellow-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="11" cy="11" r="8"/>
+                        <path d="m21 21-4.3-4.3"/>
+                    </svg>
+                </div>
+
+                <!-- Hlavní velký text instrukce -->
+                <div id="instructionTitle" class="text-2xl sm:text-4xl font-black text-yellow-400 uppercase tracking-tight leading-tight">
+                    Stiskněte START
+                </div>
+                <p id="instructionDetail" class="text-lg sm:text-2xl font-bold text-white mt-2 leading-snug">
+                    Pomalu otáčejte telefonem po místnosti.
+                </p>
+
+                <!-- Indikátor probíhající analýzy -->
+                <div id="scanningIndicator" class="hidden mt-4 flex items-center gap-2 px-4 py-1.5 bg-zinc-800 rounded-full border border-yellow-400/50">
+                    <span class="w-3.5 h-3.5 rounded-full bg-yellow-400 animate-ping"></span>
+                    <span class="text-sm sm:text-base font-extrabold text-yellow-300 uppercase tracking-wider">Skenuji okolí...</span>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Spodní ovládací panel s obřími vysoce kontrastními tlačítky -->
+    <footer class="w-full p-3 sm:p-4 bg-zinc-950 border-t-4 border-yellow-400 flex flex-col gap-3 z-20 shrink-0">
+        
+        <!-- Sekundární tlačítko pro zopakování hlasové instrukce / test zvuku -->
+        <button id="repeatBtn" type="button"
+            class="w-full py-3.5 sm:py-4 px-5 bg-zinc-900 hover:bg-zinc-800 active:bg-zinc-700 text-yellow-400 border-3 border-yellow-400 rounded-2xl flex items-center justify-center gap-3 transition-colors">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-7 h-7 sm:w-8 sm:h-8 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+            </svg>
+            <span class="text-lg sm:text-xl font-black uppercase tracking-wide">Zopakovat hlas / Test zvuku</span>
+        </button>
+
+        <!-- Hlavní obří tlačítko START / STOP -->
+        <button id="toggleSearchBtn" type="button"
+            class="w-full py-6 sm:py-7 px-6 bg-yellow-400 hover:bg-yellow-300 active:bg-yellow-500 text-black rounded-3xl border-4 border-white shadow-xl flex items-center justify-center gap-4 transition-all active:scale-[0.99]">
+            <span id="toggleIcon">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-10 h-10 sm:w-12 sm:h-12 fill-current" viewBox="0 0 24 24">
+                    <polygon points="5 3 19 12 5 21 5 3"/>
+                </svg>
+            </span>
+            <span id="toggleBtnText" class="text-2xl sm:text-4xl font-black uppercase tracking-wider">START HLEDÁNÍ</span>
+        </button>
+    </footer>
+
+    <script>
+        /**
+         * HLEDAČ BRÝLÍ - Hlavní aplikační logika
+         * Navrženo pro uživatele se zhoršeným zrakem: hlasová navigace (cs-CZ),
+         * zvuková signalizace (Web Audio API) a detekce obrazu pomocí Gemini API.
+         */
+
+        // --- Konfigurace a stav aplikace ---
+        const API_KEY = ""; // Runtime automaticky doplní klíč
+        const GEMINI_MODEL = "gemini-2.5-flash";
+        const SCAN_INTERVAL_MS = 2500; // Snímání každých 2,5 sekundy
+
+        let isSearching = false;
+        let isAnalyzing = false;
+        let scanIntervalId = null;
+        let currentStream = null;
+        let facingMode = "environment"; // Výchozí je zadní kamera
+        let audioCtx = null;
+        let lastSpokenMessage = "Vítejte v aplikaci Hledač brýlí. Stiskněte velké žluté tlačítko Start hledání.";
+        let lastAnnouncedTime = 0;
+
+        // --- DOM Elementy ---
+        const videoEl = document.getElementById("cameraFeed");
+        const canvasEl = document.getElementById("captureCanvas");
+        const toggleSearchBtn = document.getElementById("toggleSearchBtn");
+        const toggleBtnText = document.getElementById("toggleBtnText");
+        const toggleIcon = document.getElementById("toggleIcon");
+        const switchCameraBtn = document.getElementById("switchCameraBtn");
+        const cameraLabel = document.getElementById("cameraLabel");
+        const repeatBtn = document.getElementById("repeatBtn");
+        const retryCameraBtn = document.getElementById("retryCameraBtn");
+        const statusBadge = document.getElementById("statusBadge");
+        const errorBox = document.getElementById("errorBox");
+        const errorText = document.getElementById("errorText");
+        const directionCard = document.getElementById("directionCard");
+        const arrowContainer = document.getElementById("arrowContainer");
+        const instructionTitle = document.getElementById("instructionTitle");
+        const instructionDetail = document.getElementById("instructionDetail");
+        const scanningIndicator = document.getElementById("scanningIndicator");
+
+        // --- 1. Zvuková signalizace (Web Audio API) ---
+        function initAudioContext() {
+            if (!audioCtx) {
+                const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                if (AudioContextClass) {
+                    audioCtx = new AudioContextClass();
+                }
+            }
+            if (audioCtx && audioCtx.state === "suspended") {
+                audioCtx.resume();
+            }
+        }
+
+        /**
+         * Přehraje příjemný čistý vyšší tón (~987 Hz / B5 -> 1046 Hz / C6) při detekci brýlí
+         */
+        function playFoundBeep() {
+            try {
+                initAudioContext();
+                if (!audioCtx) return;
+
+                const now = audioCtx.currentTime;
+                const oscillator = audioCtx.createOscillator();
+                const gainNode = audioCtx.createGain();
+
+                oscillator.type = "sine";
+                // Příjemný jasný tón (880 Hz s jemným vzestupem na 1046 Hz)
+                oscillator.frequency.setValueAtTime(880, now);
+                oscillator.frequency.exponentialRampToValueAtTime(1046.5, now + 0.12);
+
+                // Plynulý náběh a doznění, aby tón nepraskal
+                gainNode.gain.setValueAtTime(0.001, now);
+                gainNode.gain.linearRampToValueAtTime(0.35, now + 0.02);
+                gainNode.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+
+                oscillator.connect(gainNode);
+                gainNode.connect(audioCtx.destination);
+
+                oscillator.start(now);
+                oscillator.stop(now + 0.25);
+            } catch (e) {
+                // Tichá chyba, pokud prohlížeč blokuje audio
+            }
+        }
+
+        /**
+         * Krátké jemné kliknutí při zapnutí/vypnutí hledání
+         */
+        function playClickTone(isStart) {
+            try {
+                initAudioContext();
+                if (!audioCtx) return;
+
+                const now = audioCtx.currentTime;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+
+                osc.type = "triangle";
+                osc.frequency.setValueAtTime(isStart ? 523.25 : 392.0, now); // C5 nebo G4
+                gain.gain.setValueAtTime(0.2, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start(now);
+                osc.stop(now + 0.13);
+            } catch (e) {}
+        }
+
+        // --- 2. Hlasový výstup v češtině (Web Speech API) ---
+        function speakCzech(text, interrupt = true) {
+            lastSpokenMessage = text;
+            if (!("speechSynthesis" in window)) return;
+
+            try {
+                if (interrupt) {
+                    window.speechSynthesis.cancel();
+                }
+
+                const utterance = new SpeechSynthesisUtterance(text);
+                utterance.lang = "cs-CZ";
+                utterance.rate = 0.95; // Mírně klidnější tempo pro dobrou srozumitelnost
+                utterance.pitch = 1.05;
+                utterance.volume = 1.0;
+
+                // Pokus o výběr českého hlasu, pokud je v systému k dispozici
+                const voices = window.speechSynthesis.getVoices();
+                const czechVoice = voices.find(v => v.lang.toLowerCase().includes("cs"));
+                if (czechVoice) {
+                    utterance.voice = czechVoice;
+                }
+
+                window.speechSynthesis.speak(utterance);
+            } catch (e) {
+                // Ošetření chyby hlasové syntézy
+            }
+        }
+
+        // Přednačtení hlasů (některé mobilní prohlížeče je načítají asynchronně)
+        if ("speechSynthesis" in window) {
+            window.speechSynthesis.onvoiceschanged = () => {
+                window.speechSynthesis.getVoices();
+            };
+        }
+
+        // --- 3. Správa kamery ---
+        async function startCamera() {
+            errorBox.classList.add("hidden");
+            statusBadge.textContent = "Připojuji kameru...";
+            statusBadge.className = "text-base sm:text-lg font-bold text-yellow-300 mt-1";
+
+            // Zastavení předchozího streamu, pokud existuje
+            if (currentStream) {
+                currentStream.getTracks().forEach(track => track.stop());
+                currentStream = null;
+            }
+
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                showCameraError("Váš prohlížeč nepodporuje přístup ke kameře. Zkuste prosím Chrome nebo Safari.");
+                return false;
+            }
+
+            try {
+                const constraints = {
+                    audio: false,
+                    video: {
+                        facingMode: { ideal: facingMode },
+                        width: { ideal: 1280 },
+                        height: { ideal: 720 }
+                    }
+                };
+
+                currentStream = await navigator.mediaDevices.getUserMedia(constraints);
+                videoEl.srcObject = currentStream;
+
+                // Zrcadlení obrazu jen při přední kameře
+                if (facingMode === "user") {
+                    videoEl.classList.add("mirror-mode");
+                    cameraLabel.textContent = "Přední";
+                } else {
+                    videoEl.classList.remove("mirror-mode");
+                    cameraLabel.textContent = "Zadní";
+                }
+
+                await videoEl.play();
+                statusBadge.textContent = isSearching ? "Hledám brýle..." : "Kamera připravena";
+                statusBadge.className = "text-base sm:text-lg font-bold text-green-400 mt-1";
+                return true;
+
+            } catch (err) {
+                let message = "Nepodařilo se spustit kameru.";
+                if (err.name === "NotAllowedError" || err.name === "PermissionDeniedError") {
+                    message = "Přístup ke kameře byl zamítnut. Povolte prosím oprávnění pro kameru v nastavení prohlížeče.";
+                } else if (err.name === "NotFoundError" || err.name === "DevicesNotFoundError") {
+                    message = "V zařízení nebyla nalezena žádná kamera.";
+                } else if (err.name === "NotReadableError" || err.name === "TrackStartError") {
+                    message = "Kameru právě používá jiná aplikace. Zavřete ji a zkuste to znovu.";
+                }
+                showCameraError(message);
+                return false;
+            }
+        }
+
+        function showCameraError(msg) {
+            statusBadge.textContent = "Kamera nepřipojena";
+            statusBadge.className = "text-base sm:text-lg font-bold text-red-400 mt-1";
+            errorText.textContent = msg;
+            errorBox.classList.remove("hidden");
+            if (isSearching) {
+                stopSearch(false);
+            }
+            speakCzech("Pozor. " + msg);
+        }
+
+        // --- 4. Zachycení snímku a volání Gemini API ---
+        function captureFrameBase64() {
+            if (!videoEl.videoWidth || !videoEl.videoHeight) return null;
+
+            // Zmenšíme snímek pro rychlý přenos a okamžitou odezvu (max šířka 640px)
+            const targetWidth = 640;
+            const scale = targetWidth / videoEl.videoWidth;
+            const targetHeight = Math.round(videoEl.videoHeight * scale);
+
+            canvasEl.width = targetWidth;
+            canvasEl.height = targetHeight;
+
+            const ctx = canvasEl.getContext("2d");
+            // Pokud je přední kamera, překlopíme i snímek, aby "vlevo/vpravo" odpovídalo pohledu uživatele
+            if (facingMode === "user") {
+                ctx.translate(targetWidth, 0);
+                ctx.scale(-1, 1);
+            }
+            ctx.drawImage(videoEl, 0, 0, targetWidth, targetHeight);
+
+            const dataUrl = canvasEl.toDataURL("image/jpeg", 0.75);
+            return dataUrl.split(",")[1];
+        }
+
+        /**
+         * Odeslání snímku do Gemini 2.5 Flash se strukturovanou JSON odpovědí
+         */
+        async function analyzeFrameWithGemini(base64Image) {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${API_KEY}`;
+
+            const systemPrompt = `Jsi zrakový asistent, který pomáhá slabozrakému člověku najít ztracené brýle (dioptrické nebo sluneční) pomocí kamery mobilu.
+Analyzuj obrázek a zjisti, zda se na něm nacházejí brýle (mohou ležet na stole, posteli, zemi, gauči, v pouzdře nebo být částečně viditelné).
+Pokud brýle vidíš:
+- urči jejich pozici v obraze (horizontal: 'vlevo', 'uprostred', 'vpravo'; vertical: 'nahore', 'uprostred', 'dole')
+- urči přibližnou vzdálenost ('blizko' pokud jsou na dosah ruky, 'stredne', 'daleko')
+- vytvoř krátkou, jasnou českou instrukci, kde brýle jsou a jak má člověk pohnout telefonem nebo rukou (např. "Brýle jsou vlevo nahoře. Posuň telefon trochu doleva.", "Brýle jsou přímo uprostřed před tebou. Natáhni ruku.", "Brýle jsou vpravo dole. Sklop telefon trochu dolů a doprava.").`;
+
+            const payload = {
+                contents: [
+                    {
+                        role: "user",
+                        parts: [
+                            { text: "Najdi na tomto snímku brýle a urči jejich přesnou polohu." },
+                            {
+                                inlineData: {
+                                    mimeType: "image/jpeg",
+                                    data: base64Image
+                                }
+                            }
+                        ]
+                    }
+                ],
+                systemInstruction: {
+                    parts: [{ text: systemPrompt }]
+                },
+                generationConfig: {
+                    temperature: 0.1,
+                    responseMimeType: "application/json",
+                    responseSchema: {
+                        type: "OBJECT",
+                        properties: {
+                            found: {
+                                type: "BOOLEAN",
+                                description: "True pokud jsou na obrázku detekovány dioptrické nebo sluneční brýle."
+                            },
+                            horizontal: {
+                                type: "STRING",
+                                enum: ["vlevo", "uprostred", "vpravo", "none"],
+                                description: "Horizontální pozice brýlí v záběru."
+                            },
+                            vertical: {
+                                type: "STRING",
+                                enum: ["nahore", "uprostred", "dole", "none"],
+                                description: "Vertikální pozice brýlí v záběru."
+                            },
+                            distance: {
+                                type: "STRING",
+                                enum: ["blizko", "stredne", "daleko", "none"],
+                                description: "Odhadovaná vzdálenost brýlí."
+                            },
+                            spokenInstruction: {
+                                type: "STRING",
+                                description: "Krátká jasná česká věta pro hlasovou navigaci (max 2 krátké věty)."
+                            }
+                        },
+                        required: ["found", "horizontal", "vertical", "distance", "spokenInstruction"]
+                    }
+                }
+            };
+
+            // Exponenciální backoff pro odolnost vůči síťovým výkyvům
+            const delays = [500, 1000, 2000];
+            for (let attempt = 0; attempt <= delays.length; attempt++) {
+                try {
+                    const response = await fetch(url, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (!response.ok) {
+                        throw new Error(`HTTP ${response.status}`);
+                    }
+
+                    const data = await response.json();
+                    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+                    if (!text) throw new Error("Prázdná odpověď modelu");
+
+                    return JSON.parse(text);
+                } catch (err) {
+                    if (attempt === delays.length) {
+                        throw err;
+                    }
+                    await new Promise(res => setTimeout(res, delays[attempt]));
+                }
+            }
+        }
+
+        // --- 5. Aktualizace uživatelského rozhraní podle směru ---
+        function getDirectionArrowSVG(horizontal, vertical) {
+            // Určení úhlu otočení šipky (výchozí šipka směřuje nahoru = 0 deg)
+            let angle = null;
+
+            if (horizontal === "uprostred" && vertical === "uprostred") {
+                // Terč / potvrzení uprostřed
+                return `
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-24 h-24 sm:w-28 sm:h-28 text-black" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="10"/>
+                        <circle cx="12" cy="12" r="4"/>
+                        <line x1="12" y1="2" x2="12" y2="6"/>
+                        <line x1="12" y1="18" x2="12" y2="22"/>
+                        <line x1="2" y1="12" x2="6" y2="12"/>
+                        <line x1="18" y1="12" x2="22" y2="12"/>
+                    </svg>
+                `;
+            }
+
+            if (vertical === "nahore" && horizontal === "uprostred") angle = 0;
+            else if (vertical === "nahore" && horizontal === "vpravo") angle = 45;
+            else if (vertical === "uprostred" && horizontal === "vpravo") angle = 90;
+            else if (vertical === "dole" && horizontal === "vpravo") angle = 135;
+            else if (vertical === "dole" && horizontal === "uprostred") angle = 180;
+            else if (vertical === "dole" && horizontal === "vlevo") angle = 225;
+            else if (vertical === "uprostred" && horizontal === "vlevo") angle = 270;
+            else if (vertical === "nahore" && horizontal === "vlevo") angle = 315;
+            else angle = 0;
+
+            return `
+                <svg xmlns="http://www.w3.org/2000/svg" style="transform: rotate(${angle}deg);" class="w-24 h-24 sm:w-28 sm:h-28 text-black transition-transform duration-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="12" y1="19" x2="12" y2="5"/>
+                    <polyline points="5 12 12 5 19 12"/>
+                </svg>
+            `;
+        }
+
+        function formatDirectionLabel(horizontal, vertical) {
+            const hMap = { vlevo: "VLEVO", vpravo: "VPRAVO", uprostred: "UPROSTŘED" };
+            const vMap = { nahore: "NAHOŘE", dole: "DOLE", uprostred: "UPROSTŘED" };
+
+            const h = hMap[horizontal] || "";
+            const v = vMap[vertical] || "";
+
+            if (h === "UPROSTŘED" && v === "UPROSTŘED") return "PŘÍMO UPROSTŘED!";
+            if (h === "UPROSTŘED") return `BRÝLE ${v}`;
+            if (v === "UPROSTŘED") return `BRÝLE ${h}`;
+            return `${h} ${v}`.trim();
+        }
+
+        function updateUIForFound(result) {
+            // 1. Okamžitý vyšší zvukový signál
+            playFoundBeep();
+
+            // 2. Vysoce kontrastní žluto-černý stav "NALEZENO"
+            statusBadge.textContent = "BRÝLE NALEZENY!";
+            statusBadge.className = "text-base sm:text-lg font-black text-yellow-400 mt-1 animate-pulse";
+
+            directionCard.className = "w-full max-w-md bg-black border-4 border-yellow-400 rounded-3xl p-5 sm:p-6 flex flex-col items-center text-center shadow-2xl found-glow transition-all duration-300";
+            arrowContainer.className = "w-32 h-32 sm:w-40 sm:h-40 rounded-full bg-yellow-400 border-4 border-white flex items-center justify-center mb-4 shadow-lg";
+            arrowContainer.innerHTML = getDirectionArrowSVG(result.horizontal, result.vertical);
+
+            const dirTitle = formatDirectionLabel(result.horizontal, result.vertical);
+            instructionTitle.textContent = dirTitle;
+            instructionTitle.className = "text-3xl sm:text-4xl font-black text-yellow-400 uppercase tracking-tight leading-tight";
+
+            const detailText = result.spokenInstruction || `Brýle jsou ${dirTitle.toLowerCase()}.`;
+            instructionDetail.textContent = detailText;
+            instructionDetail.className = "text-xl sm:text-2xl font-extrabold text-white mt-2 leading-snug";
+
+            // 3. Hlasová navigace v češtině (nepřerušovat, pokud právě domlouvá předchozí větu během posledních 2s)
+            const now = Date.now();
+            if (!window.speechSynthesis.speaking || (now - lastAnnouncedTime > 4500)) {
+                speakCzech(detailText, true);
+                lastAnnouncedTime = now;
+            } else {
+                lastSpokenMessage = detailText;
+            }
+        }
+
+        function updateUIForSearching() {
+            statusBadge.textContent = "Hledám brýle...";
+            statusBadge.className = "text-base sm:text-lg font-bold text-yellow-300 mt-1";
+
+            directionCard.className = "w-full max-w-md bg-black/85 border-4 border-zinc-600 rounded-3xl p-5 sm:p-6 flex flex-col items-center text-center shadow-2xl transition-all duration-300";
+            arrowContainer.className = "w-32 h-32 sm:w-40 sm:h-40 rounded-full bg-zinc-900 border-4 border-yellow-400/60 flex items-center justify-center mb-4";
+            arrowContainer.innerHTML = `
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-20 h-20 sm:w-24 sm:h-24 text-yellow-400 animate-pulse" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/>
+                    <circle cx="12" cy="12" r="3"/>
+                </svg>
+            `;
+
+            instructionTitle.textContent = "HLEDÁM BRÝLE...";
+            instructionTitle.className = "text-2xl sm:text-4xl font-black text-white uppercase tracking-tight leading-tight";
+            instructionDetail.textContent = "Pomalu pohybujte telefonem po okolí.";
+            instructionDetail.className = "text-lg sm:text-2xl font-bold text-zinc-200 mt-2 leading-snug";
+        }
+
+        // --- 6. Smyčka skenování ---
+        async function performScanTick() {
+            if (!isSearching || isAnalyzing) return;
+
+            const base64Frame = captureFrameBase64();
+            if (!base64Frame) return;
+
+            isAnalyzing = true;
+            scanningIndicator.classList.remove("hidden");
+
+            try {
+                const result = await analyzeFrameWithGemini(base64Frame);
+                if (!isSearching) return; // Uživatel mohl mezitím hledání vypnout
+
+                if (result && result.found) {
+                    updateUIForFound(result);
+                } else {
+                    updateUIForSearching();
+                }
+            } catch (err) {
+                // Při dočasné chybě sítě pokračujeme v dalším cyklu bez pádu aplikace
+                if (isSearching) {
+                    statusBadge.textContent = "Hledám (slabší signál)...";
+                }
+            } finally {
+                isAnalyzing = false;
+                scanningIndicator.classList.add("hidden");
+            }
+        }
+
+        async function startSearch() {
+            initAudioContext();
+            playClickTone(true);
+
+            // Pokud kamera ještě neběží, spustíme ji
+            if (!currentStream) {
+                const cameraOk = await startCamera();
+                if (!cameraOk) return;
+            }
+
+            isSearching = true;
+            updateUIForSearching();
+
+            // Změna hlavního tlačítka na červené STOP
+            toggleSearchBtn.className = "w-full py-6 sm:py-7 px-6 bg-red-600 hover:bg-red-500 active:bg-red-700 text-white rounded-3xl border-4 border-white shadow-xl flex items-center justify-center gap-4 transition-all active:scale-[0.99]";
+            toggleBtnText.textContent = "STOP HLEDÁNÍ";
+            toggleIcon.innerHTML = `
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-10 h-10 sm:w-12 sm:h-12 fill-current" viewBox="0 0 24 24">
+                    <rect x="4" y="4" width="16" height="16" rx="2"/>
+                </svg>
+            `;
+
+            speakCzech("Hledání spuštěno. Pomalu otáčejte telefonem.", true);
+
+            // Okamžitý první snímek po krátké prodlevě a poté pravidelný interval
+            setTimeout(() => {
+                if (isSearching) performScanTick();
+            }, 600);
+
+            scanIntervalId = setInterval(performScanTick, SCAN_INTERVAL_MS);
+        }
+
+        function stopSearch(announce = true) {
+            isSearching = false;
+            if (scanIntervalId) {
+                clearInterval(scanIntervalId);
+                scanIntervalId = null;
+            }
+            scanningIndicator.classList.add("hidden");
+            playClickTone(false);
+
+            // Návrat hlavního tlačítka do žlutého stavu START
+            toggleSearchBtn.className = "w-full py-6 sm:py-7 px-6 bg-yellow-400 hover:bg-yellow-300 active:bg-yellow-500 text-black rounded-3xl border-4 border-white shadow-xl flex items-center justify-center gap-4 transition-all active:scale-[0.99]";
+            toggleBtnText.textContent = "START HLEDÁNÍ";
+            toggleIcon.innerHTML = `
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-10 h-10 sm:w-12 sm:h-12 fill-current" viewBox="0 0 24 24">
+                    <polygon points="5 3 19 12 5 21 5 3"/>
+                </svg>
+            `;
+
+            statusBadge.textContent = currentStream ? "Hledání pozastaveno" : "Kamera nepřipojena";
+            statusBadge.className = "text-base sm:text-lg font-bold text-white mt-1";
+
+            directionCard.className = "w-full max-w-md bg-black/90 border-4 border-zinc-600 rounded-3xl p-5 sm:p-6 flex flex-col items-center text-center shadow-2xl transition-all duration-300";
+            arrowContainer.className = "w-32 h-32 sm:w-40 sm:h-40 rounded-full bg-zinc-900 border-4 border-zinc-700 flex items-center justify-center mb-4";
+            arrowContainer.innerHTML = `
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-20 h-20 sm:w-24 sm:h-24 text-yellow-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="11" cy="11" r="8"/>
+                    <path d="m21 21-4.3-4.3"/>
+                </svg>
+            `;
+            instructionTitle.textContent = "HLEDÁNÍ ZASTAVENO";
+            instructionTitle.className = "text-2xl sm:text-4xl font-black text-yellow-400 uppercase tracking-tight leading-tight";
+            instructionDetail.textContent = "Stiskněte START pro nové hledání.";
+            instructionDetail.className = "text-lg sm:text-2xl font-bold text-white mt-2 leading-snug";
+
+            if (announce) {
+                speakCzech("Hledání zastaveno.", true);
+            }
+        }
+
+        // --- 7. Události ovládacích prvků ---
+        toggleSearchBtn.addEventListener("click", () => {
+            if (isSearching) {
+                stopSearch(true);
+            } else {
+                startSearch();
+            }
+        });
+
+        switchCameraBtn.addEventListener("click", async () => {
+            initAudioContext();
+            facingMode = facingMode === "environment" ? "user" : "environment";
+            const label = facingMode === "environment" ? "zadní" : "přední";
+            speakCzech(`Přepínám na ${label} kameru.`, true);
+            await startCamera();
+        });
+
+        repeatBtn.addEventListener("click", () => {
+            initAudioContext();
+            playFoundBeep();
+            setTimeout(() => {
+                speakCzech(lastSpokenMessage, true);
+            }, 280);
+        });
+
+        retryCameraBtn.addEventListener("click", async () => {
+            initAudioContext();
+            await startCamera();
+        });
+
+        // Inicializace kamery při načtení stránky
+        window.addEventListener("load", () => {
+            startCamera();
+        });
+    </script>
+</body>
+</html>
